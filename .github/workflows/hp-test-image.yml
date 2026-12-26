@@ -3,7 +3,7 @@ name: HP Stoney RADV test image
 on:
   push:
     branches:
-      - fix/stoney-radv-patch
+      - main
     paths:
       - ".github/workflows/hp-test-image.yml"
       - "tools/radv-android/**"
