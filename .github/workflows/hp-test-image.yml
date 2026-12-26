@@ -1,0 +1,80 @@
+name: HP Stoney RADV test image
+
+on:
+  push:
+    branches:
+      - fix/stoney-radv-patch
+    paths:
+      - ".github/workflows/hp-test-image.yml"
+      - "tools/radv-android/**"
+      - "build.sh"
+      - "usb/**"
+      - "lapis/**"
+      - "kernel/**"
+      - "tools/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hp-stoney-test-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo docker image prune -af >/dev/null || true
+          df -h /
+
+      - name: Check out test branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/stoney-radv-patch
+          fetch-depth: 1
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mtools dosfstools xz-utils xxd python3 openssl curl git jq file binutils >/dev/null
+          docker info
+
+      - name: Build RADV for Android (Stoney/GFX8)
+        run: |
+          python3 -m py_compile tools/radv-android/patch_mesa.py
+          KEEP_BUILD=0 sh tools/radv-android/build.sh build/radv
+          test -s build/radv/vulkan.radv.so
+          file build/radv/vulkan.radv.so
+          mkdir -p usb/patched
+          install -m 0644 build/radv/vulkan.radv.so usb/patched/vulkan.radv.so
+
+      - name: Build generic live USB image with RADV included
+        env:
+          GBOS_IPU6_CAMERA_BRIDGE: "0"
+          GBOS_RADV: "0"
+        run: |
+          sh tools/fetch_busybox.sh
+          docker build -q -t gbos-erofs tools/erofs-docker >/dev/null
+          ./build.sh --standard --no-open-source-alpha -y
+          IMG=$(find dist -maxdepth 1 -type f -name 'gbOS86-*.img' -print -quit)
+          test -n "$IMG"
+          test -s "$IMG"
+          sha256sum "$IMG" | tee dist/SHA256SUMS.txt
+          ls -lh "$IMG"
+          df -h /
+
+      - name: Upload bootable image
+        uses: actions/upload-artifact@v4
+        with:
+          name: gbOS86-HP-Stoney-RADV-test
+          path: |
+            dist/gbOS86-*.img
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
