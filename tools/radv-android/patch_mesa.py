@@ -1,57 +1,39 @@
 #!/usr/bin/env python3
-"""Run from the Mesa source root; idempotent.
+"""Patch Mesa's RADV source for GBOS Android. Run from the Mesa source root; idempotent.
 
-RADV's own vkGetAndroidHardwareBufferPropertiesANDROID returns format UNDEFINED / externalFormat 0 for a YV12 buffer, so Skia fails
-("Failed to create valid YCbCr conversion information") and SurfaceFlinger aborts. Renaming it makes the entrypoint table fall back to
-the common vk_common_ implementation, which reports YV12 as external format G8_B8_R8_3PLANE_420.
-
-GBOS Android's minigbm backend cannot allocate TMZ-protected buffers. Disable RADV's TMZ capability so Android does not select protected
-rendering paths that the allocator cannot satisfy."""
+One patch for amd driver:
+RADV's own vkGetAndroidHardwareBufferPropertiesANDROID returns format UNDEFINED / externalFormat 0 for YV12, so Skia fails. Renaming RADV entrypoint allows weak entrypoint to resolve NULL, so dispatch falls back to vk_common_GetAndroidHardwareBufferPropertiesANDROID, mapping DRM_FORMAT_YVU420 to VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM.
+Note fallback only works when gralloc fourcc is DRM_FORMAT_YVU420; unverified runtime.
+TMZ patch removed because Stoney GFX8 radv_tmz_enabled() already false; requires GFX10+ or Vega10.
+"""
 import sys
 
 P = 'src/amd/vulkan/radv_android.c'
 OLD = 'VkResult\nradv_GetAndroidHardwareBufferPropertiesANDROID('
-NEW = 'static VkResult __attribute__((unused))\ngbos_unused_radv_GetAndroidHardwareBufferPropertiesANDROID('
-TMZ_P = 'src/amd/vulkan/radv_physical_device.c'
-TMZ_OLD = '''bool
-radv_tmz_enabled(const struct radv_physical_device *pdev)
-{
-   const struct radv_instance *instance = radv_physical_device_instance(pdev);
+NEW = 'static VkResult __attribute__((unused))\ngbos_unused_radv_GetAndroidHardwareBufferPropertiesANDROID(')
 
-   /* TODO: Fix GFX/SDMA rings hang on GFX9 APUs. */
-   const bool radv_supports_tmz = pdev->info.gfx_level >= GFX10 || pdev->info.family == CHIP_VEGA10;
 
-   return pdev->info.has_tmz_support && radv_supports_tmz && !(RADV_DEBUG(instance, NO_TMZ));
-}'''
-TMZ_NEW = '''bool
-radv_tmz_enabled(const struct radv_physical_device *pdev)
-{
-    (void)pdev;
-   return false;
-}'''
-TMZ_PREVIOUS = '''bool
-radv_tmz_enabled(const struct radv_physical_device *pdev)
-{
-   return false;
-}'''
-
-def patch_once(path, old, new, previous=None):
-    source = open(path).read()
+def patch_once(path, old, new):
+    with open(path) as f:
+        source = f.read()
     if new in source:
         print('already patched:', path)
-    elif previous and previous in source:
-        open(path, 'w').write(source.replace(previous, new))
-        print('updated patch:', path)
-    elif source.count(old) != 1:
-        sys.exit(f'{path}: anchor found {source.count(old)} times')
-    else:
-        open(path, 'w').write(source.replace(old, new))
-        print('patched:', path)
+        return
+    count = source.count(old)
+    if count != 1:
+        sys.exit(f'{path}: anchor found {count} times (expected 1); nothing written')
+    with open(path, 'w') as f:
+        f.write(source.replace(old, new))
+    print('patched:', path)
 
 
-DRIVER = sys.argv[1] if len(sys.argv) > 1 else 'amd'
-if DRIVER == 'amd':
+def main():
+    driver = sys.argv[1] if len(sys.argv) > 1 else 'amd'
+    if driver != 'amd':
+        print('no patches for', driver)
+        return
     patch_once(P, OLD, NEW)
-    patch_once(TMZ_P, TMZ_OLD, TMZ_NEW, TMZ_PREVIOUS)
-else:
-    print('no patches for', DRIVER)
+
+
+if __name__ == '__main__':
+    main()
