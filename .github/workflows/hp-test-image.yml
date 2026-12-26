@@ -32,10 +32,10 @@ jobs:
           sudo docker image prune -af >/dev/null || true
           df -h /
 
-      - name: Check out test branch
+      - name: Check out main branch
         uses: actions/checkout@v4
         with:
-          ref: fix/stoney-radv-patch
+          ref: main
           fetch-depth: 1
 
       - name: Install host tools
