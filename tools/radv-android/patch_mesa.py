@@ -10,7 +10,7 @@ import sys
 
 P = 'src/amd/vulkan/radv_android.c'
 OLD = 'VkResult\nradv_GetAndroidHardwareBufferPropertiesANDROID('
-NEW = 'static VkResult __attribute__((unused))\ngbos_unused_radv_GetAndroidHardwareBufferPropertiesANDROID(')
+NEW = 'static VkResult __attribute__((unused))\ngbos_unused_radv_GetAndroidHardwareBufferPropertiesANDROID('
 
 
 def patch_once(path, old, new):
